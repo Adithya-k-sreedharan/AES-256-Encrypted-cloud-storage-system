@@ -1,0 +1,139 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         String   @default("USER")
+  status       String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  files             File[]
+  auditLogs         AuditLog[]
+  requestedAccesses FileAccessRequest[] @relation("RequestedAccesses")
+  grantedAccesses   SharedAccess[]      @relation("GrantedAccesses")
+  givenAccesses     SharedAccess[]      @relation("GivenAccesses")
+  otpCaches         OtpCache[]
+  emailSharedFiles  SharedFile[]        @relation("EmailSharedFiles")
+}
+
+
+
+model File {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  filename        String
+  cloudStorageKey String
+  metadata        AlgorithmMetadata?
+  keyFragment     KeyFragment?
+  accessRequests  FileAccessRequest[]
+  sharedAccesses  SharedAccess[]
+  otpCaches       OtpCache[]
+  sharedFiles     SharedFile[]
+}
+
+model AlgorithmMetadata {
+  id        String   @id @default(uuid())
+  fileId    String   @unique
+  file      File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  iv        String   // Hex string
+  authTag   String   // Hex string
+}
+
+model KeyFragment {
+  id             String   @id @default(uuid())
+  fileId         String   @unique
+  file           File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  fragmentA      String   // Encrypted Hex string
+  kmsReferenceB  String   // Points to external Vault/KMS channel
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  timestamp DateTime @default(now())
+  ipAddress String?
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+}
+
+model MalwareScanLog {
+  id             String   @id @default(uuid())
+  fileHash       String
+  fileName       String?
+  scanStatus     String   // CLEAN, MALICIOUS, ERROR, CACHED_CLEAN, CACHED_MALICIOUS
+  detectionCount Int      @default(0)
+  engines        String?  // JSON-serialized array of flagging engine names
+  incidentFlag   Boolean  @default(false)
+  userId         String?
+  timestamp      DateTime @default(now())
+
+  @@index([fileHash])
+  @@index([userId])
+}
+
+model FileAccessRequest {
+  id          String   @id @default(uuid())
+  fileId      String
+  file        File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  requesterId String
+  requester   User     @relation("RequestedAccesses", fields: [requesterId], references: [id])
+  status      String   @default("PENDING") // PENDING, APPROVED, DENIED
+  createdAt   DateTime @default(now())
+
+  @@unique([fileId, requesterId])
+  @@index([fileId])
+  @@index([requesterId])
+}
+
+model SharedAccess {
+  id          String   @id @default(uuid())
+  fileId      String
+  file        File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  grantedToId String
+  grantedTo   User     @relation("GrantedAccesses", fields: [grantedToId], references: [id])
+  grantedById String
+  grantedBy   User     @relation("GivenAccesses", fields: [grantedById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@unique([fileId, grantedToId])
+  @@index([fileId])
+  @@index([grantedToId])
+}
+
+model OtpCache {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileId    String
+  file      File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  otpHash   String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+
+  @@index([userId, fileId])
+}
+
+model SharedFile {
+  id             String   @id @default(cuid())
+  fileId         String
+  file           File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  ownerId        String
+  owner          User     @relation("EmailSharedFiles", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipientEmail String
+  otpHash        String
+  expiresAt      DateTime
+  attempts       Int      @default(0)
+  maxAttempts    Int      @default(5)
+  createdAt      DateTime @default(now())
+
+  @@index([fileId])
+  @@index([ownerId])
+  @@index([recipientEmail])
+}

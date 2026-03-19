@@ -1,0 +1,12 @@
+node_modules/
+.env
+dist/
+build/
+.DS_Store
+*.log
+backend/uploads/
+backend/prisma/*.db
+backend/prisma/*.db-journal
+backend/node_modules/
+frontend/node_modules/
+frontend/dist/
